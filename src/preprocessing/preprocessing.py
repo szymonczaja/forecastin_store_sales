@@ -48,7 +48,7 @@ def add_rolling_features(X: pd.DataFrame, group_cols: list, horizon: int, rollin
     X["rolling_median_28"] = grouped.transform(lambda s: s.rolling(28, min_periods=28).median())
     X["rolling_min_28"] = grouped.transform(lambda s: s.rolling(28, min_periods=28).min())
     X["rolling_max_28"] = grouped.transform(lambda s: s.rolling(28, min_periods=28).max())
-    X["zero_sales_ratio_28"] = grouped.transform(lambda s: (s == 0).rolling(28, min_periods=28).mean())
+    X["zero_sales_ratio_28"] = grouped.transform(lambda s: s.eq(0).where(s.notna()).rolling(28, min_periods=28).mean())
     mean_7 = grouped.transform(lambda s: s.rolling(7, min_periods=7).mean())
     mean_28 = grouped.transform(lambda s: s.rolling(28, min_periods=28).mean())
     mean_84 = grouped.transform(lambda s: s.rolling(84, min_periods=84).mean())

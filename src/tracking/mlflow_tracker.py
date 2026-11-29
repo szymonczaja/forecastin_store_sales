@@ -12,10 +12,11 @@ def setup_tracking(tracking_config):
     mlflow.set_tracking_uri(tracking_config['tracking_uri'])
     mlflow.set_experiment(tracking_config['experiment_name'])
 
-def log_run_metadata(git_commit, git_dirty, model_name): 
+def log_run_metadata(git_commit, git_dirty, model_name, run_type): 
     mlflow.set_tag("git_commit", git_commit) 
     mlflow.set_tag("git_dirty", str(git_dirty).lower())
     mlflow.set_tag("model_name", model_name) 
+    mlflow.set_tag("run_type", run_type)
 
 def log_training_results(params_config, feature_config, training_config, metrics): 
     mlflow.log_metric("RMSLE", metrics['rmsle'])
@@ -45,6 +46,7 @@ def log_backtesting_results(model_params, feature_config, training_config, backt
         fold_number = idx + 1 
         mlflow.log_metric(f"fold_{fold_number}_rmsle", row['rmsle'])
         mlflow.log_metric(f"fold_{fold_number}_mae", row['mae'])
+        mlflow.log_metric(f"fold_{fold_number}_best_iteration", row["best_iteration"])
     mlflow.log_dict(summary.to_dict(), "backtesting_summary.json")
     results_df.to_csv("backtesting_results.csv", index=False)
     mlflow.log_artifact("backtesting_results.csv")

@@ -41,7 +41,7 @@ def run_training(config, git_commit, git_dirty, X_train, y_train, X_val, y_val):
     model_config = config['model']
     early_stopping_rounds = training_config['early_stopping_rounds']
     eval_metric = training_config['eval_metric']
-    log_run_metadata(git_commit, git_dirty, model_config['name'])
+    log_run_metadata(git_commit, git_dirty, model_config['name'], run_type="train")
     trainer = ModelTrainer(params_config, early_stopping_rounds, eval_metric)
     trainer.fit(X_train, y_train, X_val, y_val)
     y_pred = trainer.predict(X_val)
@@ -71,7 +71,7 @@ def run_backtest(config, git_commit, git_dirty, df):
     backtester = Backtester(params_config, early_stopping_rounds, eval_metric, features_config, external_data)
     backtesting_results = backtester.run(df, folds)
     results_df, summary = aggregate_results(backtesting_results)
-    log_run_metadata(git_commit, git_dirty, f"{model_config['name']}_backtest")
+    log_run_metadata(git_commit, git_dirty, f"{model_config['name']}_backtest", run_type="backtest")
     log_backtesting_results(
         params_config,
         features_config,
@@ -92,7 +92,7 @@ def run_hpo(config, git_commit, git_dirty, X_train, y_train, X_val, y_val):
     mlflow.set_tracking_uri(config['tracking']['tracking_uri'])
     mlflow.set_experiment(config['tracking']['experiment_name'])
     with mlflow.start_run(run_name="hpo"):
-        log_run_metadata(git_commit, git_dirty, f"{config['model']['name']}_hpo")
+        log_run_metadata(git_commit, git_dirty, f"{config['model']['name']}_hpo", run_type="hpo")
         objective_func = partial(
             objective, 
             X_train=X_train, 
