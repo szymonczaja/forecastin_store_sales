@@ -1,30 +1,50 @@
 import pandas as pd 
-import lightgbm 
 from src.tracking.experiment_selector import ExperimentSelector
+from src.train import ModelTrainer
 
 class Forecast: 
-    def __init__(self, config, X_train, y_train, X_test, test_ids):
+    def __init__(self, config, X_train, y_train, X_val, y_val, X_test, test_ids):
         self.config = config.copy() 
-        self.X_train = X_train
-        self.y_train = y_train 
+        self.X_train_full = pd.concat([X_train, X_val], axis=0, ignore_index=True)
+        self.y_train_full = pd.concat([y_train, y_val], axis=0, ignore_index=True)
         self.X_test = X_test 
         self.test_ids = test_ids 
-        self.experiment_selector = None 
-        self.trainer = None 
+        self.experiment_selector = ExperimentSelector(tracking_uri=config['tracking']['tracking_uri'],
+                                                      experiment_name=config['tracking']['experiment_name'], 
+                                                      model_name=config['model']['name'])
+        self.trainer = None
         self.predictions = None 
 
     def _get_best_iteration(self):
-        return self 
-
-    def _initialize_trainer(self, best_iteration): 
-        return self 
-
+        return self.experiment_selector.get_best_iteration() 
+        
+    def _initialize_trainer(self): 
+        self.trainer = ModelTrainer(model_params=self.config['model']['params'], 
+                               early_stopping_rounds=self.config['training']['early_stopping_rounds'], 
+                               eval_metric=self.config['training']['eval_metric'])
+        
     def fit(self): 
+        best_iteration = self._get_best_iteration() 
+        self._initialize_trainer() 
+        self.trainer.final_fit(self.X_train_full, self.y_train_full, n_estimators=best_iteration)
         return self 
 
     def predict(self): 
-        return self 
+        if self.trainer is None or self.trainer.model is None:
+            raise RuntimeError("Model is not fitted yet!")
+        self.predictions  = self.trainer.predict(self.X_test)
+        return self.predictions
 
-    def create_submission(self, output_path): 
-        return self 
+    def save_predictions(self, output_path): 
+        if self.predictions is None:
+            raise RuntimeError("Predictions have not been generated yet.")
+        if len(self.test_ids) != len(self.predictions): 
+            raise ValueError("Number od test ids doeas not match numebr of predictions.")
+        predictions_df = pd.DataFrame({
+            "id" : self.test_ids, 
+            "predicted_sales" : self.predictions, 
+        })
+        predictions_df.to_csv(output_path, index=False)
+        return predictions_df 
+        
     

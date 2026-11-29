@@ -9,8 +9,11 @@ class ModelTrainer:
         self.model = None 
 
     @staticmethod
-    def _transform_targets(y_train, y_val):
-        return np.log1p(y_train), np.log1p(y_val)
+    def _transform_targets(y_train, y_val=None):
+        if y_val is None:
+            return np.log1p(y_train)
+        else:
+            return np.log1p(y_train), np.log1p(y_val)
 
     @property
     def best_iteration(self) -> int | None: 
@@ -27,6 +30,18 @@ class ModelTrainer:
                   callbacks=[lgb.early_stopping(self.early_stopping_rounds, verbose=False)])
         self.model = model 
         return self
+
+    def final_fit(self, X_train, y_train, n_estimators): 
+        if n_estimators is None or n_estimators <= 0: 
+            raise ValueError("not valid value for n_estimators.")
+        params_copy = self.model_params.copy() 
+        params_copy['n_estimators'] = n_estimators
+        model = lgb.LGBMRegressor(**params_copy)
+        y_train_log = self._transform_targets(y_train)
+        model.fit(X_train, y_train_log) 
+        self.model = model 
+        return self 
+
 
     def predict(self, X) -> np.ndarray: 
         if self.model is None: 
