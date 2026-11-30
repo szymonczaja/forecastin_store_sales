@@ -2,20 +2,20 @@ from contextlib import asynccontextmanager
 import mlflow 
 import numpy as np
 import pandas as pd 
-from pydantic import BaseModel, ConfigDict
-from typing import Any
-from fastapi import FastAPI, Request, HTTPException
+from fastapi import FastAPI, Request
 from src.config import load_config
+from pathlib import Path 
+from src.preprocessing.preprocessing import load_raw_data, prepare_and_split_data
 
-config = load_config("configs/config.yaml")
-
-class PredictionRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    features: list[dict[str, Any]]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+CONFIG = load_config(PROJECT_ROOT / "configs/config.yaml")
+CONFIG["data"]["train_path"] = PROJECT_ROOT / CONFIG["data"]["train_path"]
+CONFIG["data"]["test_path"] = PROJECT_ROOT / CONFIG["data"]["test_path"]
+CONFIG["data"]["data_dir"] = PROJECT_ROOT / CONFIG["data"]["data_dir"]
   
 def get_latest_forecast_run():
-    tracking_config = config['tracking']
-    model_name = config['model']['name']
+    tracking_config = CONFIG['tracking']
+    model_name = CONFIG['model']['name']
     mlflow.set_tracking_uri(tracking_config["tracking_uri"])
     experiment = mlflow.get_experiment_by_name(
         tracking_config['experiment_name']
@@ -50,16 +50,16 @@ app = FastAPI(lifespan=lifespan)
 def health():
     return {"status" : "ok"}
 
-@app.post("/predict")
-def predict(request: Request, payload: PredictionRequest):
-    model = request.app.state.model
-    try:
-        X = pd.DataFrame(payload.features)
-        predictions = np.expm1(model.predict(X))
-        predictions = np.clip(predictions, 0, None)
-        return {"predictions": predictions.tolist()}
-    except Exception as error:
-        raise HTTPException(
-            status_code=400, 
-            detail=str(error)
-        )
+
+@app.post('/forecast')
+def forecast(request: Request):
+    model = request.app.state.model 
+    train_df, test_df = load_raw_data(CONFIG['data']['train_path'],CONFIG['data']['test_path'])
+    _, _, _, _, X_test, test_ids = prepare_and_split_data(train_df, test_df, CONFIG)
+    predictions = np.expm1(model.predict(X_test))
+    predictions = np.clip(predictions, 0, None)
+    results = pd.DataFrame({
+        'id' : test_ids, 
+        'predicted_sales' : predictions
+    })
+    return {"predictions" : results.to_dict(orient="records")}
