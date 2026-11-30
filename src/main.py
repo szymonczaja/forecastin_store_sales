@@ -9,6 +9,7 @@ from src.preprocessing.preprocessing import load_raw_data, prepare_and_split_dat
 from src.train import ModelTrainer
 from src.evaluate import calc_mae, calc_rmsle
 from src.optimization import objective
+from src.forecast import Forecast
 from src.tracking.mlflow_tracker import log_run_metadata, log_training_results, log_model_artifact, mlflow_run, log_backtesting_results, log_hpo_trial
 from src.backtesting.backtesting import Backtester, generate_time_splits, aggregate_results
 from src.preprocessing.external_data import load_external_data 
@@ -53,6 +54,16 @@ def run_training(config, git_commit, git_dirty, X_train, y_train, X_val, y_val):
     log_model_artifact(trainer.model, config)    
     return metrics 
 
+@mlflow_run
+def run_forecast(config, git_commit, git_dirty, X_train, y_train, X_val, y_val, X_test, test_ids):
+    log_run_metadata(git_commit, git_dirty, config['model']['name'], run_type="forecast")
+    forecaster = Forecast(config, X_train, y_train, X_val, y_val, X_test, test_ids)
+    forecaster.fit()
+    forecaster.predict() 
+    pred_df = forecaster.save_predictions(config['forecast']['output_path'])
+    mlflow.log_artifact(config['forecast']['output_path'], artifact_path="forecast_predictions")
+    log_model_artifact(forecaster.trainer.model, config)
+    return pred_df
 
 @mlflow_run
 def run_backtest(config, git_commit, git_dirty, df):
@@ -71,7 +82,7 @@ def run_backtest(config, git_commit, git_dirty, df):
     backtester = Backtester(params_config, early_stopping_rounds, eval_metric, features_config, external_data)
     backtesting_results = backtester.run(df, folds)
     results_df, summary = aggregate_results(backtesting_results)
-    log_run_metadata(git_commit, git_dirty, f"{model_config['name']}_backtest", run_type="backtest")
+    log_run_metadata(git_commit, git_dirty, model_config['name'], run_type="backtest")
     log_backtesting_results(
         params_config,
         features_config,
@@ -92,7 +103,7 @@ def run_hpo(config, git_commit, git_dirty, X_train, y_train, X_val, y_val):
     mlflow.set_tracking_uri(config['tracking']['tracking_uri'])
     mlflow.set_experiment(config['tracking']['experiment_name'])
     with mlflow.start_run(run_name="hpo"):
-        log_run_metadata(git_commit, git_dirty, f"{config['model']['name']}_hpo", run_type="hpo")
+        log_run_metadata(git_commit, git_dirty, config['model']['name'], run_type="hpo")
         objective_func = partial(
             objective, 
             X_train=X_train, 
@@ -128,7 +139,7 @@ def main():
     parser.add_argument(
         "--mode",
         type=str, 
-        choices=['train', 'backtest', 'hpo'], 
+        choices=['train', 'backtest', 'hpo', 'forecast'], 
         default="train"
     )
     args = parser.parse_args()
@@ -137,7 +148,7 @@ def main():
     validate_config(config)
     git_commit, git_dirty = get_git_info()
     train_path = PROJECT_ROOT / config["data"]["train_path"]
-    if args.mode in ["train", "hpo"]: 
+    if args.mode in ["train", "hpo", "forecast"]: 
         test_path = PROJECT_ROOT / config["data"]["test_path"]
         train_df, test_df = load_raw_data(train_path, test_path)
         X_train, y_train, X_val, y_val, X_test, test_ids = prepare_and_split_data(train_df, test_df, config)
@@ -145,6 +156,9 @@ def main():
             run_training(config, git_commit, git_dirty, X_train, y_train, X_val, y_val)
         elif args.mode == "hpo":
             results = run_hpo(config, git_commit, git_dirty, X_train, y_train, X_val, y_val)
+            print(results)
+        elif args.mode == "forecast":
+            results = run_forecast(config, git_commit, git_dirty, X_train, y_train, X_val, y_val, X_test, test_ids)
             print(results)
     elif args.mode == "backtest": 
         train_df = load_raw_data(train_path) 

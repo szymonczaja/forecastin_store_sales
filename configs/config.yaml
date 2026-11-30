@@ -55,5 +55,8 @@ hpo:
   direction: minimize
   metric: mae
 
+forecast:
+  output_path: "outputs/forecast_results.csv"
+
 
   

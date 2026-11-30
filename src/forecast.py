@@ -1,4 +1,5 @@
 import pandas as pd 
+from pathlib import Path
 from src.tracking.experiment_selector import ExperimentSelector
 from src.train import ModelTrainer
 
@@ -39,7 +40,9 @@ class Forecast:
         if self.predictions is None:
             raise RuntimeError("Predictions have not been generated yet.")
         if len(self.test_ids) != len(self.predictions): 
-            raise ValueError("Number od test ids doeas not match numebr of predictions.")
+            raise ValueError("Number of test IDs does not match number of predictions.")
+        output_path = Path(output_path)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
         predictions_df = pd.DataFrame({
             "id" : self.test_ids, 
             "predicted_sales" : self.predictions, 
