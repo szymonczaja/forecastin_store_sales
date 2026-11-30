@@ -8,8 +8,8 @@ models/
 .pytest_cache/
 .ruff_cache/
 .vscode
-
-
+/outputs
 mlflow.db
+mlflow.docker.db
 mlruns/
 mlartifacts/

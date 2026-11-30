@@ -164,6 +164,5 @@ def main():
         train_df = load_raw_data(train_path) 
         run_backtest(config, git_commit, git_dirty, train_df)
     
-    
 if __name__ == "__main__": 
     main()
