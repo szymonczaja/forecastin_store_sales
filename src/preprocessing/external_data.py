@@ -121,17 +121,26 @@ def add_holidays_features(holidays: pd.DataFrame, stores: pd.DataFrame) -> pd.Da
     )
     return holiday_features
 
-
-def add_transactions_features(transactions: pd.DataFrame, lags: list, rolling_windows: list, horizon: int) -> pd.DataFrame:
-    t_copy = transactions.sort_values(by=['store_nbr', 'date']).copy()
+def add_transactions_features(transactions: pd.DataFrame, target_data: pd.DataFrame, lags: list, rolling_windows: list, horizon: int) -> pd.DataFrame:
+    transactions_copy = transactions[['store_nbr', 'date', 'transactions']].copy()
+    features = target_data[['date', 'store_nbr']].drop_duplicates().copy()
     for lag in lags:
-        t_copy[f'transactions_lag_{lag}'] = t_copy.groupby('store_nbr')['transactions'].shift(lag)
+        lagged = transactions_copy[['date', 'store_nbr', 'transactions']].copy()
+        lagged['date'] = lagged['date'] + pd.Timedelta(days=lag)
+        lagged = lagged.rename(columns={"transactions": f"transactions_lag_{lag}"})
+        features = pd.merge(features, lagged, on=['date', 'store_nbr'], how='left', validate='one_to_one')
     for window in rolling_windows:
-        t_copy[f'transactions_roll_mean_{window}'] =  t_copy.groupby('store_nbr')['transactions'].transform(lambda x: x.shift(horizon).rolling(window).mean())
-    return t_copy 
+        rolling = transactions_copy.groupby('store_nbr').rolling(window=f"{window}D", on="date", min_periods=window)['transactions'].mean().reset_index()
+        rolling['date'] = rolling['date'] + pd.Timedelta(days=horizon)
+        rolling = rolling.rename(columns={"transactions" : f"transactions_roll_mean_{window}"})
+        features = pd.merge(features, rolling, on=['date', 'store_nbr'], how='left', validate='one_to_one')
+    return features
 
 def add_oil_features(oil: pd.DataFrame, lags: list, rolling_windows: list, horizon: int) -> pd.DataFrame: 
     o_copy = oil.sort_values(by=['date']).copy() 
+    full_dates = pd.date_range(start=o_copy['date'].min(), end=o_copy['date'].max(), freq="D")
+    o_copy = o_copy.set_index("date").reindex(full_dates).rename_axis("date").reset_index()
+    o_copy['dcoilwtico'] = o_copy['dcoilwtico'].ffill()
     for lag in lags: 
         o_copy[f"oil_lag_{lag}"] = o_copy['dcoilwtico'].shift(lag) 
     for window in rolling_windows: 
@@ -140,9 +149,8 @@ def add_oil_features(oil: pd.DataFrame, lags: list, rolling_windows: list, horiz
 
 def merge_external_data(df: pd.DataFrame, external_data: dict, lags: list, rolling_windows: list, horizon: int) -> pd.DataFrame:
     df_copy = df.copy()
-    transactions = add_transactions_features(external_data['transactions'], lags, rolling_windows, horizon)
+    transactions = add_transactions_features(external_data['transactions'], df_copy, lags, rolling_windows, horizon)
     oil = add_oil_features(external_data['oil'], lags, rolling_windows, horizon)
-    transactions = transactions.drop(columns=['transactions'])
     oil = oil.drop(columns=['dcoilwtico'])
     df_copy = df_copy.merge(external_data["stores"], on="store_nbr", how="left", validate="many_to_one")
     df_copy = df_copy.merge(transactions, on=["date", "store_nbr"], how="left", validate="many_to_one")
