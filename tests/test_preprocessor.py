@@ -1,78 +1,59 @@
-import pandas as pd 
-import numpy as np
+import pandas as pd
 import pytest
-from src.preprocessing import calendar_features, add_lag_features, add_rolling_features, convert_object_to_category, merge_additional_data
+from src.preprocessing import preprocessing as pp
 
-def test_calendar_features(): 
-    df = pd.DataFrame({
-        'date': pd.to_datetime(['2017-01-07'])
-    })
-    result = calendar_features(df) 
-    assert result['year'].iloc[0] == 2017 
-    assert result['month'].iloc[0] == 1 
-    assert result['day_of_month'].iloc[0] == 7
-    assert result['day_of_week'].iloc[0] == 6
-    assert result['is_weekend'].iloc[0] == 1 
 
-def test_add_lag_features(): 
-    df = pd.DataFrame({
-    'date': pd.date_range(start='2017-01-01', periods=15, freq='D'),
-    'store_nbr': [1] * 15,
-    'family': ['AUTOMOTIVE'] * 15,
-    'sales': np.arange(10, 160, 10)
-    })
-    result = add_lag_features(df) 
-    assert result['lag_7'].iloc[7] == 10 
-    assert result['lag_7'].iloc[:7].isna().all()
-    assert result['lag_14'].iloc[14] == 10 
-    assert result['lag_7'].iloc[14] == 80 
-    assert result['lag_14'].iloc[:14].isna().all()
+def test_preprocessor(sales, feature_config):
+    out = pp.preprocessor(sales.sample(frac=1, random_state=0), feature_config)
+    assert len(out) == len(sales)
+    assert out[["store_nbr", "family", "date"]].equals(
+        sales.sort_values(["store_nbr", "family", "date"])[["store_nbr", "family", "date"]])
+    for col in ["year", "is_payday", "lag_2", "lag_3", "rolling_mean_3", "rolling_std_3",
+                "sales_trend_28_84", "is_promotion", "promotion_lag_2", "promotion_rolling_mean_28"]:
+        assert col in out
 
-def test_add_rolling_features(): 
-    df = pd.DataFrame({
-    'date': pd.date_range(start='2017-01-01', periods=15, freq='D'),
-    'store_nbr': [1] * 15,
-    'family': ['AUTOMOTIVE'] * 15,
-    'sales': np.arange(10, 160, 10)})
-    result = add_rolling_features(df) 
-    assert np.isnan(result['rolling_mean_7'].iloc[6]) 
-    assert result['rolling_mean_7'].iloc[7] == 40.0 
-    assert result['rolling_mean_7'].iloc[8] == 50.0 
-    assert np.isnan(result['rolling_mean_28'].iloc[14]) 
-    assert np.isclose(result['rolling_std_7'].iloc[7], 21.6025, atol=0.001)
 
-def test_convert_object_to_category(): 
-    df = pd.DataFrame({
-    'family': ['AUTOMOTIVE', 'GROCERY', 'BEVERAGES'],
-    'city': ['Quito', 'Guayaquil', 'Quito'],
-    'sales': [100, 200, 300]
-    })
-    result = convert_object_to_category(df) 
-    assert result['family'].iloc[0] == 'AUTOMOTIVE'
-    assert isinstance(result['family'].dtype, pd.CategoricalDtype)
-    assert isinstance(result['city'].dtype, pd.CategoricalDtype)
-    assert pd.api.types.is_numeric_dtype(result['sales'])
+def test_combine_train_test(train_test):
+    train, test = train_test
+    out = pp.combine_train_test(train, test)
+    assert len(out) == len(train) + len(test)
+    assert out["is_test"].tolist() == [0] * len(train) + [1] * len(test)
+    assert out.index.equals(pd.RangeIndex(len(out)))
+    assert out["sales"].iloc[len(train):].isna().all()
+    assert "is_test" not in train
 
-def test_merge_additional_data(): 
-    X = pd.DataFrame({
-    'store_nbr': [1, 2, 3],
-    'sales': [100, 200, 300]
-    })
-    data = pd.DataFrame({
-    'store_nbr': [1, 2, 3],
-    'city': ['Quito', 'Guayaquil', 'Cuenca'],
-    'cluster': [13, 5, 8]
-    })
-    data_duplicate = pd.DataFrame({
-    'store_nbr': [1, 1, 2],
-    'city': ['Quito', 'Quito', 'Guayaquil'],
-    'cluster': [13, 13, 5]
-    })
-    result = merge_additional_data(X, data, on=['store_nbr'])
-    assert result.shape[0] == 3
-    assert 'city' in result.columns 
-    assert 'cluster' in result.columns 
-    assert result['sales'].iloc[0] == 100 and result['sales'].iloc[2] == 300
-    assert result.loc[result['store_nbr'] == 1, 'city'].values[0] == 'Quito'
-    with pytest.raises(pd.errors.MergeError): 
-        merge_additional_data(X, data_duplicate, on='store_nbr')
+
+def test_split_data(train_test):
+    df = pp.combine_train_test(*train_test)
+    X_tr, y_tr, X_val, y_val, X_te, ids = pp.split_data(df, "2017-03-01")
+    known = df[df["is_test"] == 0]
+    assert len(X_tr) == (known["date"] < "2017-03-01").sum() == len(y_tr)
+    assert len(X_val) == (known["date"] >= "2017-03-01").sum() == len(y_val)
+    assert len(X_te) == len(ids) == (df["is_test"] == 1).sum()
+    for X in (X_tr, X_val, X_te):
+        assert not {"id", "date", "sales", "is_test"} & set(X.columns)
+    assert ids.tolist() == train_test[1]["id"].tolist()
+    assert y_val.tolist() == known.loc[known["date"] >= "2017-03-01", "sales"].tolist()
+
+
+def test_load_raw_data(tmp_path, train_test):
+    train, test = train_test
+    train.to_csv(tmp_path / "train.csv", index=False)
+    test.to_csv(tmp_path / "test.csv", index=False)
+    only_train = pp.load_raw_data(tmp_path / "train.csv")
+    assert isinstance(only_train, pd.DataFrame) and pd.api.types.is_datetime64_any_dtype(only_train["date"])
+    tr, te = pp.load_raw_data(tmp_path / "train.csv", tmp_path / "test.csv")
+    assert len(tr) == len(train) and len(te) == len(test)
+    assert pd.api.types.is_datetime64_any_dtype(te["date"])
+
+
+def test_prepare_and_split_data(train_test, config, data_dir):
+    config["data"]["data_dir"] = data_dir
+    X_tr, y_tr, X_val, y_val, X_te, ids = pp.prepare_and_split_data(*train_test, config)
+    assert len(X_te) == len(train_test[1]) and sorted(ids) == sorted(train_test[1]["id"])
+    assert len(X_tr) + len(X_val) == len(train_test[0])
+    assert list(X_tr.columns) == list(X_val.columns) == list(X_te.columns)
+    assert X_tr["family"].dtype == "category" and X_tr["city"].dtype == "category"
+    for col in ["transactions_lag_2", "oil_lag_2", "is_holiday", "lag_2", "rolling_mean_3", "year"]:
+        assert col in X_tr
+    assert y_tr.notna().all() and y_val.notna().all()
