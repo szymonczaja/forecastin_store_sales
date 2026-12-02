@@ -150,7 +150,7 @@ def add_oil_features(oil: pd.DataFrame, lags: list, rolling_windows: list, horiz
 def merge_external_data(df: pd.DataFrame, external_data: dict, lags: list, rolling_windows: list, horizon: int) -> pd.DataFrame:
     df_copy = df.copy()
     transactions = add_transactions_features(external_data['transactions'], df_copy, lags, rolling_windows, horizon)
-    oil = add_oil_features(external_data['oil'], lags, rolling_windows, horizon)
+    oil = add_oil_features(external_data['oil'], df_copy, lags, rolling_windows, horizon)
     oil = oil.drop(columns=['dcoilwtico'])
     df_copy = df_copy.merge(external_data["stores"], on="store_nbr", how="left", validate="many_to_one")
     df_copy = df_copy.merge(transactions, on=["date", "store_nbr"], how="left", validate="many_to_one")
