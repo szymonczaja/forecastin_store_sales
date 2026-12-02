@@ -136,9 +136,9 @@ def add_transactions_features(transactions: pd.DataFrame, target_data: pd.DataFr
         features = pd.merge(features, rolling, on=['date', 'store_nbr'], how='left', validate='one_to_one')
     return features
 
-def add_oil_features(oil: pd.DataFrame, lags: list, rolling_windows: list, horizon: int) -> pd.DataFrame: 
+def add_oil_features(oil: pd.DataFrame, target_data: pd.DataFrame, lags: list, rolling_windows: list, horizon: int) -> pd.DataFrame: 
     o_copy = oil.sort_values(by=['date']).copy() 
-    full_dates = pd.date_range(start=o_copy['date'].min(), end=o_copy['date'].max(), freq="D")
+    full_dates = pd.date_range(start=o_copy['date'].min(), end=target_data['date'].max(), freq="D")
     o_copy = o_copy.set_index("date").reindex(full_dates).rename_axis("date").reset_index()
     o_copy['dcoilwtico'] = o_copy['dcoilwtico'].ffill()
     for lag in lags: 
