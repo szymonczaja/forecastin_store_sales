@@ -3,6 +3,8 @@ import subprocess
 from pathlib import Path
 import optuna
 import mlflow
+import time
+import logging
 from functools import partial
 from src.config import load_config, validate_config
 from src.preprocessing.preprocessing import load_raw_data, prepare_and_split_data
@@ -14,6 +16,7 @@ from src.tracking.mlflow_tracker import log_run_metadata, log_training_results, 
 from src.backtesting.backtesting import Backtester, generate_time_splits, aggregate_results
 from src.preprocessing.external_data import load_external_data 
 
+logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 def get_git_info() -> tuple[str, bool]: 
@@ -42,16 +45,29 @@ def run_training(config, git_commit, git_dirty, X_train, y_train, X_val, y_val):
     model_config = config['model']
     early_stopping_rounds = training_config['early_stopping_rounds']
     eval_metric = training_config['eval_metric']
+    logger.info(
+        "Model training start %s: %d train rows, %d val rows, %d features", 
+        model_config['name'], len(X_train), len(X_val), X_train.shape[1]
+    )
+    logger.info("MLflow run_id: %s", mlflow.active_run().info.run_id)
     log_run_metadata(git_commit, git_dirty, model_config['name'], run_type="train")
     trainer = ModelTrainer(params_config, early_stopping_rounds, eval_metric)
+    start = time.perf_counter()
     trainer.fit(X_train, y_train, X_val, y_val)
+    fit_seconds = time.perf_counter() - start 
+    logger.info(
+        "Training ends with %.1f s, best_iteration=%s", 
+        fit_seconds, trainer.best_iteration
+    )
     y_pred = trainer.predict(X_val)
     rmsle = calc_rmsle(y_val, y_pred) 
     mae = calc_mae(y_val, y_pred)
     best_iteration = trainer.best_iteration
     metrics = {'rmsle':rmsle, 'mae':mae, 'best_iteration':best_iteration}
+    logger.info("Validation: RMSLE=%.4f, MAE=%.2f", rmsle, mae)
     log_training_results(params_config, features_config, training_config, metrics)
-    log_model_artifact(trainer.model, config)    
+    log_model_artifact(trainer.model, config)   
+    logger.info("Metrics and model saved in MLflow") 
     return metrics 
 
 @mlflow_run
@@ -130,6 +146,10 @@ def run_hpo(config, git_commit, git_dirty, X_train, y_train, X_val, y_val):
 
 
 def main(): 
+    logging.basicConfig(
+        level=logging.INFO, 
+        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s"
+    )
     parser = argparse.ArgumentParser() 
     parser.add_argument(
         "--config", 
