@@ -91,11 +91,12 @@ def run_backtest(config, git_commit, git_dirty, df):
     backtesting_config = config['backtesting']
     eval_metric = training_config['eval_metric']
     early_stopping_rounds = training_config['early_stopping_rounds']
+    early_stopping_days = training_config['early_stopping_days']
     initial_train_end = backtesting_config['initial_train_end']
     validation_days = backtesting_config['validation_days'] 
     n_folds = backtesting_config['n_folds'] 
     folds = generate_time_splits(df, initial_train_end, validation_days, n_folds)
-    backtester = Backtester(params_config, early_stopping_rounds, eval_metric, features_config, external_data)
+    backtester = Backtester(params_config, early_stopping_rounds, early_stopping_days, eval_metric, features_config, external_data)
     backtesting_results = backtester.run(df, folds)
     results_df, summary = aggregate_results(backtesting_results)
     log_run_metadata(git_commit, git_dirty, model_config['name'], run_type="backtest")
@@ -109,26 +110,35 @@ def run_backtest(config, git_commit, git_dirty, df):
     )
     return results_df, summary
 
-def run_hpo(config, git_commit, git_dirty, X_train, y_train, X_val, y_val):
+def run_hpo(config, git_commit, git_dirty, df):
     params_config = config['model']['params'] 
     early_stopping_rounds = config['training']['early_stopping_rounds']
+    early_stopping_days = config['training']['early_stopping_days']
     eval_metric_config = config['training']['eval_metric']
     hpo_config = config['hpo']
     n_trials = hpo_config['n_trials']
     direction = hpo_config['direction']
+    feature_config = config['features']
+    external_data = load_external_data(config['data']['data_dir'])
+    initial_train_end = config['backtesting']['initial_train_end']
+    validation_days = config['backtesting']['validation_days']
+    n_folds = config['backtesting']['n_folds']
+    folds = generate_time_splits(df, initial_train_end, validation_days, n_folds)
+    hpo_folds = folds[-3:]
     mlflow.set_tracking_uri(config['tracking']['tracking_uri'])
     mlflow.set_experiment(config['tracking']['experiment_name'])
     with mlflow.start_run(run_name="hpo"):
         log_run_metadata(git_commit, git_dirty, config['model']['name'], run_type="hpo")
         objective_func = partial(
             objective, 
-            X_train=X_train, 
-            y_train=y_train, 
-            X_val=X_val, 
-            y_val=y_val, 
-            params_config=params_config, 
+            df=df, 
+            folds=hpo_folds, 
+            params_config=params_config,
             early_stopping_rounds=early_stopping_rounds, 
-            eval_metric=eval_metric_config
+            early_stopping_days=early_stopping_days, 
+            eval_metric=eval_metric_config, 
+            feature_config=feature_config, 
+            external_data=external_data
         )
         study = optuna.create_study(direction=direction)
         study.optimize(objective_func, n_trials=n_trials, callbacks=[log_hpo_trial])
@@ -136,11 +146,11 @@ def run_hpo(config, git_commit, git_dirty, X_train, y_train, X_val, y_val):
         best_score = study.best_value
         mlflow.log_param("n_trials", n_trials)
         mlflow.log_param("direction", direction)
-        mlflow.log_metric("best_mae", best_score)
+        mlflow.log_metric("best_rmsle", best_score)
         mlflow.log_dict(best_params, "best_params.json")
     return {
         "best_params": best_params, 
-        "best_mae": best_score, 
+        "best_rmsle": best_score, 
         "n_trials" : n_trials
     }
 
@@ -168,21 +178,21 @@ def main():
     validate_config(config)
     git_commit, git_dirty = get_git_info()
     train_path = PROJECT_ROOT / config["data"]["train_path"]
-    if args.mode in ["train", "hpo", "forecast"]: 
+    if args.mode in ["train", "forecast"]: 
         test_path = PROJECT_ROOT / config["data"]["test_path"]
         train_df, test_df = load_raw_data(train_path, test_path)
         X_train, y_train, X_val, y_val, X_test, test_ids = prepare_and_split_data(train_df, test_df, config)
         if args.mode == "train":
             run_training(config, git_commit, git_dirty, X_train, y_train, X_val, y_val)
-        elif args.mode == "hpo":
-            results = run_hpo(config, git_commit, git_dirty, X_train, y_train, X_val, y_val)
-            print(results)
         elif args.mode == "forecast":
             results = run_forecast(config, git_commit, git_dirty, X_train, y_train, X_val, y_val, X_test, test_ids)
             print(results)
-    elif args.mode == "backtest": 
+    elif args.mode in ['backtest', 'hpo']: 
         train_df = load_raw_data(train_path) 
-        run_backtest(config, git_commit, git_dirty, train_df)
-    
+        if args.mode == "backtest":
+            run_backtest(config, git_commit, git_dirty, train_df)
+        elif args.mode == "hpo": 
+            results = run_hpo(config, git_commit, git_dirty, train_df)
+            print(results)
 if __name__ == "__main__": 
     main()
