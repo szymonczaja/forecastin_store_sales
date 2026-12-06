@@ -43,37 +43,47 @@ def prepare_fold_data(fold_df: pd.DataFrame, external_data: dict, feature_config
     return convert_object_to_category(preprocessed_df)  
 
 
-def split_fold_data(df, fold, external_data, feature_config):
+def split_fold_data(df, fold, external_data, feature_config, early_stopping_days):
     train_start = fold['train_start']
-    train_end = fold['train_end']
     val_start = fold['val_start']
     val_end = fold['val_end']
+    early_stop_start = val_start -  pd.Timedelta(days=early_stopping_days)
+    train_end = early_stop_start - pd.Timedelta(days=1)
     fold_df = df[df['date'] <= val_end].copy()
     preprocessed_df = prepare_fold_data(fold_df, external_data, feature_config)
     train_mask = ((preprocessed_df['date'] >= train_start) & (preprocessed_df['date'] <= train_end))
+    early_stop_mask = ((preprocessed_df['date'] >= early_stop_start) & (preprocessed_df['date'] < val_start))
     val_mask = ((preprocessed_df['date'] >= val_start) & (preprocessed_df['date'] <= val_end))
     train_df = preprocessed_df[train_mask]
+    early_stop_df = preprocessed_df[early_stop_mask]
     val_df = preprocessed_df[val_mask] 
     drop_cols = ['id', 'sales', 'date']
     X_train = train_df.drop(columns=drop_cols)
     y_train = train_df['sales']
+    X_early_stop = early_stop_df.drop(columns=drop_cols) 
+    y_early_stop = early_stop_df['sales']
     X_val = val_df.drop(columns=drop_cols)
     y_val = val_df['sales']
-    return X_train, y_train, X_val, y_val 
+    return X_train, y_train, X_early_stop, y_early_stop, X_val, y_val 
 
 class Backtester: 
-    def __init__(self, model_params, early_stopping_rounds, eval_metric, 
+    def __init__(self, model_params, early_stopping_rounds, early_stopping_days, eval_metric, 
                  feature_config, external_data): 
         self.model_params = model_params.copy()
         self.early_stopping_rounds = early_stopping_rounds 
+        self.early_stopping_days = early_stopping_days
         self.eval_metric = eval_metric 
         self.feature_config = feature_config.copy()
         self.external_data = external_data 
 
     def _run_fold(self, df, fold): 
-        X_train, y_train, X_val, y_val = split_fold_data(df, fold, self.external_data, self.feature_config)
+        X_train, y_train, X_early, y_early, X_val, y_val = split_fold_data(df, fold, self.external_data, self.feature_config, self.early_stopping_days)
         trainer = ModelTrainer(self.model_params, self.early_stopping_rounds, self.eval_metric)
-        trainer.fit(X_train, y_train, X_val, y_val)
+        trainer.fit(X_train, y_train, X_early, y_early)
+        best_iteration = trainer.best_iteration
+        X_train_full = pd.concat([X_train, X_early], axis=0, ignore_index=True)
+        y_train_full = pd.concat([y_train, y_early], axis=0, ignore_index=True)
+        trainer.final_fit(X_train_full, y_train_full, n_estimators=best_iteration)
         y_pred = trainer.predict(X_val) 
         rmsle = calc_rmsle(y_val, y_pred) 
         mae = calc_mae(y_val, y_pred) 
@@ -82,8 +92,8 @@ class Backtester:
                         'val_start': fold['val_start'], 
                         'val_end' : fold['val_end'],
                         'rmsle' : rmsle,
-                        'mae' : mae, 
-                        'best_iteration' : trainer.best_iteration
+                        'mae' : mae,
+                        'best_iteration': best_iteration, 
                         }
         return fold_result
 
