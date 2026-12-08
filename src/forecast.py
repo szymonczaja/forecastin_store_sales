@@ -4,15 +4,16 @@ from src.tracking.experiment_selector import ExperimentSelector
 from src.train import ModelTrainer
 
 class Forecast: 
-    def __init__(self, config, X_train, y_train, X_val, y_val, X_test, test_ids):
+    def __init__(self, config, model_params, X_train, y_train, X_val, y_val, X_test, test_ids):
         self.config = config.copy() 
+        self.model_params = model_params.copy() 
         self.X_train_full = pd.concat([X_train, X_val], axis=0, ignore_index=True)
         self.y_train_full = pd.concat([y_train, y_val], axis=0, ignore_index=True)
         self.X_test = X_test 
         self.test_ids = test_ids 
         self.experiment_selector = ExperimentSelector(tracking_uri=config['tracking']['tracking_uri'],
                                                       experiment_name=config['tracking']['experiment_name'], 
-                                                      model_name=config['model']['name'])
+                                                      model_name=config['model']['name'], run_type="backtest")
         self.trainer = None
         self.predictions = None 
 
@@ -20,7 +21,7 @@ class Forecast:
         return self.experiment_selector.get_best_iteration() 
         
     def _initialize_trainer(self): 
-        self.trainer = ModelTrainer(model_params=self.config['model']['params'], 
+        self.trainer = ModelTrainer(model_params=self.model_params, 
                                early_stopping_rounds=self.config['training']['early_stopping_rounds'], 
                                eval_metric=self.config['training']['eval_metric'])
         

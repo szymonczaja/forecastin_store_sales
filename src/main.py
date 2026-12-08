@@ -12,6 +12,7 @@ from src.train import ModelTrainer
 from src.evaluate import calc_mae, calc_rmsle
 from src.optimization import objective
 from src.forecast import Forecast
+from src.tracking.experiment_selector import ExperimentSelector
 from src.tracking.mlflow_tracker import log_run_metadata, log_training_results, log_model_artifact, mlflow_run, log_backtesting_results, log_hpo_trial
 from src.backtesting.backtesting import Backtester, generate_time_splits, aggregate_results
 from src.preprocessing.external_data import load_external_data 
@@ -73,7 +74,15 @@ def run_training(config, git_commit, git_dirty, X_train, y_train, X_val, y_val):
 @mlflow_run
 def run_forecast(config, git_commit, git_dirty, X_train, y_train, X_val, y_val, X_test, test_ids):
     log_run_metadata(git_commit, git_dirty, config['model']['name'], run_type="forecast")
-    forecaster = Forecast(config, X_train, y_train, X_val, y_val, X_test, test_ids)
+    tracking_uri = config['tracking']['tracking_uri']
+    model_name = config['model']['name']
+    experiment_name = config['tracking']['experiment_name']
+    experiment_selector = ExperimentSelector(tracking_uri, experiment_name, model_name, run_type="hpo")
+    best_params = experiment_selector.get_best_params() 
+    params_config = config['model']['params'].copy() 
+    params_config.update(best_params) 
+    model_params = params_config
+    forecaster = Forecast(config, model_params, X_train, y_train, X_val, y_val, X_test, test_ids)
     forecaster.fit()
     forecaster.predict() 
     pred_df = forecaster.save_predictions(config['forecast']['output_path'])
@@ -86,7 +95,7 @@ def run_backtest(config, git_commit, git_dirty, df):
     model_config = config['model']
     external_data = load_external_data(config['data']['data_dir'])
     features_config = config['features']
-    params_config = model_config['params']
+    params_config = model_config['params'].copy() 
     training_config = config['training']
     backtesting_config = config['backtesting']
     eval_metric = training_config['eval_metric']
@@ -95,13 +104,20 @@ def run_backtest(config, git_commit, git_dirty, df):
     initial_train_end = backtesting_config['initial_train_end']
     validation_days = backtesting_config['validation_days'] 
     n_folds = backtesting_config['n_folds'] 
+    tracking_uri = config['tracking']['tracking_uri']
+    experiment_name = config['tracking']['experiment_name']
+    model_name = model_config['name']
     folds = generate_time_splits(df, initial_train_end, validation_days, n_folds)
-    backtester = Backtester(params_config, early_stopping_rounds, early_stopping_days, eval_metric, features_config, external_data)
+    experiment_selector = ExperimentSelector(tracking_uri, experiment_name, model_name, run_type="hpo")
+    best_params = experiment_selector.get_best_params()
+    params_config.update(best_params)
+    model_params = params_config
+    backtester = Backtester(model_params, early_stopping_rounds, early_stopping_days, eval_metric, features_config, external_data)
     backtesting_results = backtester.run(df, folds)
     results_df, summary = aggregate_results(backtesting_results)
     log_run_metadata(git_commit, git_dirty, model_config['name'], run_type="backtest")
     log_backtesting_results(
-        params_config,
+        model_params,
         features_config,
         training_config,
         backtesting_config,

@@ -41,7 +41,7 @@ class ExperimentSelector:
 
     def get_best_params(self): 
         if self.run_type != "hpo":
-            raise ValueError("get_params only for hpo")
+            raise ValueError("get_best_params only for hpo")
         run = self._get_run() 
         run_uri = f"runs:/{run['run_id']}/best_params.json"
         best_params = mlflow.artifacts.load_dict(run_uri)
