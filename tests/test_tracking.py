@@ -74,11 +74,11 @@ def test_mlflow_run_keeps_name():
 
 
 def test_log_hpo_trial(mlf):
-    trial = MagicMock(number=3, params={"a": 1}, value=0.5, user_attrs={"rmsle": 0.1, "best_iteration": 7})
+    trial = MagicMock(number=3, params={"a": 1}, user_attrs={"mean_rmsle": 0.1, "mean_best_iteration": 7})
     mt.log_hpo_trial(None, trial)
     mlf.start_run.assert_called_once_with(run_name="trial_3", nested=True)
     mlf.log_params.assert_called_once_with({"a": 1})
-    assert mlf.log_metric.call_args_list == [call("mae", 0.5), call("rmsle", 0.1), call("best_iteration", 7)]
+    assert mlf.log_metric.call_args_list == [call("mean_rmsle", 0.1), call("mean_best_iteration", 7)]
 
 
 @pytest.fixture

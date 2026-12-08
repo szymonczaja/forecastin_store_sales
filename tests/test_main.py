@@ -69,14 +69,13 @@ def test_run_hpo(mocks, config, xy, monkeypatch):
     monkeypatch.setattr(main, "log_hpo_trial", log_trial)
     config["hpo"]["n_trials"] = 2
     result = main.run_hpo(config, "c", False, *xy)
-    assert result["n_trials"] == 2 and result["best_mae"] >= 0
-    assert set(result["best_params"]) == {"learning_rate", "num_leaves", "max_depth", "min_child_samples",
-                                          "subsample", "colsample_bytree", "reg_alpha", "reg_lambda"}
+    assert result["n_trials"] == 2 and result["best_rmsle"] >= 0
+    assert set(result["best_params"]) == {"learning_rate", "num_leaves", "min_child_samples", "colsample_bytree"}
     assert log_trial.call_count == 2
     mocks.mlflow.set_tracking_uri.assert_called_once_with("sqlite:///x.db")
     mocks.mlflow.set_experiment.assert_called_once_with("exp")
     mocks.mlflow.start_run.assert_called_once_with(run_name="hpo")
-    mocks.mlflow.log_metric.assert_called_once_with("best_mae", result["best_mae"])
+    mocks.mlflow.log_metric.assert_called_once_with("best_rmsle", result["best_rmsle"])
     mocks.mlflow.log_dict.assert_called_once_with(result["best_params"], "best_params.json")
     mocks.log_run_metadata.assert_called_once_with("c", False, "lightgbm", run_type="hpo")
 
