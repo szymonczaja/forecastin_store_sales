@@ -78,14 +78,21 @@ def run_forecast(config, git_commit, git_dirty, X_train, y_train, X_val, y_val, 
     model_name = config['model']['name']
     experiment_name = config['tracking']['experiment_name']
     experiment_selector = ExperimentSelector(tracking_uri, experiment_name, model_name, run_type="hpo")
-    best_params = experiment_selector.get_best_params() 
+    logger.info("Selecting best HPO experiment")
+    best_params = experiment_selector.get_best_params()
+    logger.info("Best params retrieved: %s", best_params) 
     params_config = config['model']['params'].copy() 
     params_config.update(best_params) 
     model_params = params_config
+    logger.info("Model parameters prepared")
     forecaster = Forecast(config, model_params, X_train, y_train, X_val, y_val, X_test, test_ids)
+    logger.info("Starting forecas model training")
     forecaster.fit()
+    logger.info("Generating predictions for %d test samples", len(X_test))
     forecaster.predict() 
+    logger.info("Saving predictions to %s", config['forecast']['output_path'])
     pred_df = forecaster.save_predictions(config['forecast']['output_path'])
+    logger.info("Predictions saved: %d rows", len(pred_df))
     mlflow.log_artifact(config['forecast']['output_path'], artifact_path="forecast_predictions")
     log_model_artifact(forecaster.trainer.model, config)
     return pred_df
@@ -93,11 +100,13 @@ def run_forecast(config, git_commit, git_dirty, X_train, y_train, X_val, y_val, 
 @mlflow_run
 def run_backtest(config, git_commit, git_dirty, df):
     model_config = config['model']
-    external_data = load_external_data(config['data']['data_dir'])
     features_config = config['features']
     params_config = model_config['params'].copy() 
     training_config = config['training']
     backtesting_config = config['backtesting']
+    logger.info("Starting backtesting | model=%s | rows=%d", model_config['name'], len(df))
+    logger.info("Loading external datasets")
+    external_data = load_external_data(config['data']['data_dir'])
     eval_metric = training_config['eval_metric']
     early_stopping_rounds = training_config['early_stopping_rounds']
     early_stopping_days = training_config['early_stopping_days']
@@ -107,15 +116,28 @@ def run_backtest(config, git_commit, git_dirty, df):
     tracking_uri = config['tracking']['tracking_uri']
     experiment_name = config['tracking']['experiment_name']
     model_name = model_config['name']
+    logger.info(
+        "Generating time splits | initial_train_end=%s | validation_days=%d | n_folds=%d",
+         initial_train_end, validation_days, n_folds
+        )
     folds = generate_time_splits(df, initial_train_end, validation_days, n_folds)
+    logger.info("Generated %d folds", len(folds))
+    logger.info("Selecting best HPO parameters | experiment=%s", experiment_name)
     experiment_selector = ExperimentSelector(tracking_uri, experiment_name, model_name, run_type="hpo")
     best_params = experiment_selector.get_best_params()
+    logger.info("Best params retrieved: %s", best_params)
     params_config.update(best_params)
     model_params = params_config
+    logger.info("Initializing backtester")
     backtester = Backtester(model_params, early_stopping_rounds, early_stopping_days, eval_metric, features_config, external_data)
+    logger.info("Running backtest")
     backtesting_results = backtester.run(df, folds)
+    logger.info("Backtest finished")
+    logger.info("Aggregating backtest results")
     results_df, summary = aggregate_results(backtesting_results)
+    logger.info("Backtesting summary: %s", summary)
     log_run_metadata(git_commit, git_dirty, model_config['name'], run_type="backtest")
+    logger.info("Logging backtesting results to mlflow")
     log_backtesting_results(
         model_params,
         features_config,
@@ -124,6 +146,7 @@ def run_backtest(config, git_commit, git_dirty, df):
         results_df,
         summary
     )
+    logger.info("Backtesting results saved to MLflow")
     return results_df, summary
 
 def run_hpo(config, git_commit, git_dirty, df):
@@ -189,26 +212,42 @@ def main():
         default="train"
     )
     args = parser.parse_args()
-    config_path = Path(args.config)
-    config = load_config(config_path) 
-    validate_config(config)
-    git_commit, git_dirty = get_git_info()
-    train_path = PROJECT_ROOT / config["data"]["train_path"]
-    if args.mode in ["train", "forecast"]: 
-        test_path = PROJECT_ROOT / config["data"]["test_path"]
-        train_df, test_df = load_raw_data(train_path, test_path)
-        X_train, y_train, X_val, y_val, X_test, test_ids = prepare_and_split_data(train_df, test_df, config)
-        if args.mode == "train":
-            run_training(config, git_commit, git_dirty, X_train, y_train, X_val, y_val)
-        elif args.mode == "forecast":
-            results = run_forecast(config, git_commit, git_dirty, X_train, y_train, X_val, y_val, X_test, test_ids)
-            print(results)
-    elif args.mode in ['backtest', 'hpo']: 
-        train_df = load_raw_data(train_path) 
-        if args.mode == "backtest":
-            run_backtest(config, git_commit, git_dirty, train_df)
-        elif args.mode == "hpo": 
-            results = run_hpo(config, git_commit, git_dirty, train_df)
-            print(results)
+    try:    
+        config_path = Path(args.config)
+        logger.info("Application started | mode=%s", args.mode)
+        logger.info("Loading configuration from %s", config_path)
+        config = load_config(config_path) 
+        validate_config(config)
+        logger.info("Configuration loaded and validated")
+        git_commit, git_dirty = get_git_info()
+        logger.info(
+            "Git information retrieved | commit=%s | dirty=%s", 
+            git_commit[:8], git_dirty
+        )
+        train_path = PROJECT_ROOT / config["data"]["train_path"]
+        if args.mode in ["train", "forecast"]: 
+            test_path = PROJECT_ROOT / config["data"]["test_path"]
+            logger.info("Loading training and test datasets")
+            train_df, test_df = load_raw_data(train_path, test_path)
+            logger.info("Preparing and splitting datasets")
+            X_train, y_train, X_val, y_val, X_test, test_ids = prepare_and_split_data(train_df, test_df, config)
+            if args.mode == "train":
+                run_training(config, git_commit, git_dirty, X_train, y_train, X_val, y_val)
+            elif args.mode == "forecast":
+                results = run_forecast(config, git_commit, git_dirty, X_train, y_train, X_val, y_val, X_test, test_ids)
+                print(results)
+        elif args.mode in ['backtest', 'hpo']: 
+            logger.info("Loading training dataset")
+            train_df = load_raw_data(train_path) 
+            if args.mode == "backtest":
+                run_backtest(config, git_commit, git_dirty, train_df)
+            elif args.mode == "hpo": 
+                results = run_hpo(config, git_commit, git_dirty, train_df)
+                print(results)
+        logger.info("Application finished successfully | mode=%s", args.mode)
+    except Exception:
+        logger.exception("Application failed")
+        raise
+
 if __name__ == "__main__": 
     main()
