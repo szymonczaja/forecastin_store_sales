@@ -150,7 +150,7 @@ def run_backtest(config, git_commit, git_dirty, df):
     return results_df, summary
 
 def run_hpo(config, git_commit, git_dirty, df):
-    params_config = config['model']['params'] 
+    params_config = config['model']['params'].copy()
     early_stopping_rounds = config['training']['early_stopping_rounds']
     early_stopping_days = config['training']['early_stopping_days']
     eval_metric_config = config['training']['eval_metric']
@@ -162,11 +162,21 @@ def run_hpo(config, git_commit, git_dirty, df):
     initial_train_end = config['backtesting']['initial_train_end']
     validation_days = config['backtesting']['validation_days']
     n_folds = config['backtesting']['n_folds']
+    logger.info(
+        "Starting HPO | model=%s | rows=%d | n_trials=%d | direction=%s", 
+        config['model']['name'], len(df), n_trials, direction
+    )
+    logger.info("Generating time splits for HPO")
     folds = generate_time_splits(df, initial_train_end, validation_days, n_folds)
     hpo_folds = folds[-3:]
+    logger.info(
+        "Generated %d folds; using %d folds for optimization", 
+        len(folds), len(hpo_folds)
+    )
     mlflow.set_tracking_uri(config['tracking']['tracking_uri'])
     mlflow.set_experiment(config['tracking']['experiment_name'])
     with mlflow.start_run(run_name="hpo"):
+        logger.info("MLflow run_id: %s", mlflow.active_run().info.run_id)
         log_run_metadata(git_commit, git_dirty, config['model']['name'], run_type="hpo")
         objective_func = partial(
             objective, 
@@ -180,13 +190,24 @@ def run_hpo(config, git_commit, git_dirty, df):
             external_data=external_data
         )
         study = optuna.create_study(direction=direction)
+        logger.info("Starting Optuna optimization")
+        start = time.perf_counter()
         study.optimize(objective_func, n_trials=n_trials, callbacks=[log_hpo_trial])
+        hpo_seconds = time.perf_counter() - start
         best_params = study.best_params 
         best_score = study.best_value
         mlflow.log_param("n_trials", n_trials)
         mlflow.log_param("direction", direction)
         mlflow.log_metric("best_rmsle", best_score)
         mlflow.log_dict(best_params, "best_params.json")
+        logger.info(
+            "HPO finished in %.1f s | completed_trials=%d", 
+            hpo_seconds, len(study.trials)
+        )
+        logger.info(
+            "Best HPO results | RMSLE=%.5f | params=%s", 
+            best_score, best_params
+        )
     return {
         "best_params": best_params, 
         "best_rmsle": best_score, 
