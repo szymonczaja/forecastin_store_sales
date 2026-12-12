@@ -57,3 +57,22 @@ def test_prepare_and_split_data(train_test, config, data_dir):
     for col in ["transactions_lag_2", "oil_lag_2", "is_holiday", "lag_2", "rolling_mean_3", "year"]:
         assert col in X_tr
     assert y_tr.notna().all() and y_val.notna().all()
+
+
+def test_lag_364_is_364_days_back_when_dates_are_missing(feature_config):
+    config = {**feature_config, "lags": [16, 364], "horizon": 16}
+    dates = pd.date_range("2015-12-01", "2017-02-28")
+    is_christmas = ((dates.month == 12) & (dates.day == 25))
+    dates = dates[~is_christmas]
+    df = pd.DataFrame({
+        "id": range(len(dates)), 
+        "date": dates, 
+        "store_nbr": 1, 
+        "family": "A", 
+        "onpromotion": 0, 
+    })
+    df["sales"] = (df["date"] - pd.Timestamp("2015-01-01")).dt.days.astype(float)
+    out = pp.preprocessor(df, config) 
+    rows = out.dropna(subset=["lag_364"])
+    diff = rows["sales"] - rows['lag_364']
+    assert (diff == 364).all(), diff.value_counts().to_dict() 
