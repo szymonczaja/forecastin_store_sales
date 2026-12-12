@@ -23,7 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 def get_git_info() -> tuple[str, bool]: 
     commit = subprocess.run(
         ['git', 'rev-parse', 'HEAD'], 
-        cwd=PROJECT_ROOT, 
+        cwd=PROJECT_ROOT,
         capture_output=True, 
         text=True, 
         check=True
@@ -36,7 +36,6 @@ def get_git_info() -> tuple[str, bool]:
         check=True, 
     ).stdout.strip() != ""
     return commit, dirty 
-
 
 @mlflow_run
 def run_training(config, git_commit, git_dirty, X_train, y_train, X_val, y_val): 

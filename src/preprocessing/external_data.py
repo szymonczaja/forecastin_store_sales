@@ -74,7 +74,8 @@ def prepare_holidays(holidays: pd.DataFrame) -> pd.DataFrame:
 def add_holidays_features(holidays: pd.DataFrame, stores: pd.DataFrame) -> pd.DataFrame:
     holidays_copy = holidays.copy()
     stores_copy = stores[["store_nbr", "city", "state"]].copy()
-    holidays_copy = holidays_copy[holidays_copy["transferred"] == False]
+    mask = ((holidays_copy["transferred"] == False) & (holidays_copy["type"] != "Work Day")) #Work Data = mae-up working day e.g. Saturday, the opposite of a holiday
+    holidays_copy = holidays_copy[mask]
     national = holidays_copy[holidays_copy["locale"] == "National"].copy()
     regional = holidays_copy[holidays_copy["locale"] == "Regional"].merge(
         stores_copy,

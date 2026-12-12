@@ -84,6 +84,21 @@ def test_add_holidays_features(holidays, stores):
     pd.testing.assert_frame_equal(out[cols].astype(int), expected, check_dtype=False)
 
 
+def test_work_day_is_not_a_holiday(holidays, stores):
+    work_day = pd.Timestamp("2017-01-07")
+    new_record = pd.DataFrame({
+        "date": [work_day], 
+        "type": ["Work Day"], 
+        "locale": ["National"], 
+        "locale_name": ["Ecuador"], 
+        "description": ["f"], 
+        "transferred": [False]
+    })
+    holidays = pd.concat([holidays, new_record], ignore_index=True)
+    out = add_holidays_features(holidays, stores)
+    assert work_day not in out["date"].values
+
+
 def test_add_transactions_features(transactions, sales):
     out = add_transactions_features(transactions, sales, lags=[2], rolling_windows=[3], horizon=2)
     assert len(out) == len(sales[["date", "store_nbr"]].drop_duplicates())
