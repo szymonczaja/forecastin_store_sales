@@ -76,12 +76,16 @@ def sort_data(X: pd.DataFrame, group_cols: list) -> pd.DataFrame:
 def preprocessor(X: pd.DataFrame, feature_config: dict) -> pd.DataFrame:
     """Prepare data and generate features."""
     group_cols = feature_config["group_columns"]
-    X_sorted = sort_data(X, group_cols)
+    original_dtypes = X.dtypes
+    X_filled = fill_missing_dates(X, group_cols)
+    X_sorted = sort_data(X_filled, group_cols)
     X_sorted = calendar_features(X_sorted)
     X_sorted = add_lag_features(X_sorted, group_cols, feature_config["lags"])
     X_sorted = add_rolling_features(X_sorted, group_cols, feature_config["horizon"], feature_config["rolling_windows"], feature_config["rolling_std_window"])
     X_sorted = add_promotion_features(X_sorted, group_cols, feature_config["horizon"])
-    return X_sorted
+    X_cleaned = drop_filled_dates(X_sorted)
+    X_cleaned = X_cleaned.astype(original_dtypes)
+    return X_cleaned
 
 
 def convert_object_to_category(df: pd.DataFrame) -> pd.DataFrame:
@@ -91,6 +95,24 @@ def convert_object_to_category(df: pd.DataFrame) -> pd.DataFrame:
     df[object_cols] = df[object_cols].astype("category")
     return df
 
+def fill_missing_dates(X, group_cols): 
+    X = X.assign(_original_index=X.index)
+    dates = pd.date_range(X['date'].min(), X['date'].max())
+    dates_df = pd.DataFrame({"date": dates})
+    groups = X[group_cols].drop_duplicates()
+    grid = pd.merge(groups, dates_df, how="cross")
+    df = pd.merge(grid, X, on=group_cols + ['date'], how="left", indicator=True)
+    df["is_filled"] = df["_merge"] == "left_only"
+    df = df.drop(columns=["_merge"])
+    df.loc[df["is_filled"], ["sales", "onpromotion"]] = 0
+    return df 
+
+def drop_filled_dates(X): 
+    X = X[~X["is_filled"]].drop(columns=["is_filled"])
+    X = X.set_index("_original_index")
+    X.index = X.index.astype(int) 
+    X = X.rename_axis(None) 
+    return X
 
 def combine_train_test(train: pd.DataFrame, test: pd.DataFrame) -> pd.DataFrame:
     """Combining training and test data."""

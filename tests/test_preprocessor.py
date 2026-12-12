@@ -74,5 +74,10 @@ def test_lag_364_is_364_days_back_when_dates_are_missing(feature_config):
     df["sales"] = (df["date"] - pd.Timestamp("2015-01-01")).dt.days.astype(float)
     out = pp.preprocessor(df, config) 
     rows = out.dropna(subset=["lag_364"])
-    diff = rows["sales"] - rows['lag_364']
-    assert (diff == 364).all(), diff.value_counts().to_dict() 
+    diff = rows["sales"] - rows['lag_364']  
+    lag_date = rows["date"] - pd.Timedelta(days=364)
+    lag_on_christmas = (lag_date.dt.month == 12) & (lag_date.dt.day == 25)
+    assert lag_on_christmas.any() 
+    assert (diff[~lag_on_christmas] == 364).all(), diff.value_counts().to_dict()
+    assert (rows.loc[lag_on_christmas, "lag_364"] == 0).all()
+    assert (out[df.columns].dtypes == df.dtypes).all()
