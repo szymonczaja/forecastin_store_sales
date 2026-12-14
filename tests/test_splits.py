@@ -1,6 +1,6 @@
 import pandas as pd
 import pytest
-from src.backtesting.backtesting import generate_time_splits, prepare_fold_data, split_fold_data
+from src.backtesting.backtesting import generate_time_splits, prepare_fold_data, split_fold_data, split_hpo_and_backtest_folds
 
 T = pd.Timestamp
 
@@ -66,3 +66,15 @@ def test_split_fold_data_no_future_leakage(sales, external_data, feature_config)
     changed = split_fold_data(future, fold, external_data, feature_config)
     for a, b in zip(base, changed):
         pd.testing.assert_frame_equal(pd.DataFrame(a), pd.DataFrame(b))
+
+
+def test_split_hpo_and_backtest_folds(sales, config): 
+    bt = config["backtesting"]
+    n_hpo, n_backtest = 2, 3 
+    hpo_folds, backtest_folds = split_hpo_and_backtest_folds(sales, bt["initial_train_end"], bt["validation_days"], n_backtest, n_hpo) 
+    assert len(hpo_folds) == n_hpo
+    assert len(backtest_folds) == n_backtest 
+    assert hpo_folds[-1]["val_end"] < backtest_folds[0]["val_start"]
+    assert backtest_folds == generate_time_splits(
+        sales, bt["initial_train_end"], bt["validation_days"], n_backtest
+    )

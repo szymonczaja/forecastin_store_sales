@@ -37,6 +37,13 @@ def generate_time_splits(df, initial_train_end, validation_days, n_folds) -> lis
     return folds[-n_folds:]
 
 
+def split_hpo_and_backtest_folds(df, initial_train_end, validation_days, n_backtest_folds, n_hpo_folds): 
+    n_folds = n_hpo_folds + n_backtest_folds 
+    folds = generate_time_splits(df, initial_train_end, validation_days, n_folds)
+    hpo_folds, backtest_folds = folds[:n_hpo_folds], folds[n_hpo_folds:]
+    return hpo_folds, backtest_folds
+
+
 def prepare_fold_data(fold_df: pd.DataFrame, external_data: dict, feature_config: dict) -> pd.DataFrame: 
     merged_df = merge_external_data(fold_df, external_data, feature_config['lags'], feature_config['rolling_windows'], feature_config['horizon'])
     preprocessed_df = preprocessor(merged_df, feature_config)

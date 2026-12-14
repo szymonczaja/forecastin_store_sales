@@ -56,6 +56,7 @@ hpo:
   n_trials: 50
   direction: minimize
   metric: rmsle
+  n_folds: 3
 
 forecast:
   output_path: "outputs/forecast_results.csv"
