@@ -8,7 +8,7 @@ REQUIRED_NESTED_KEYS = {
     'training': ['early_stopping_rounds', 'eval_metric'],
     'tracking': ['experiment_name', 'tracking_uri', 'log_model'],
     'backtesting': ['initial_train_end', 'validation_days', 'n_folds'],
-    'hpo': ['n_trials', 'direction', 'metric']}
+    'hpo': ['n_trials', 'direction', 'metric', 'n_folds']}
 
 REQUIRED_KEYS = ['project', 'data', 'features', 
                  'model', 'training', 'tracking', 
@@ -44,7 +44,8 @@ def validate_values(config):
         'backtesting.validation_days': backtesting['validation_days'],
         'hpo.n_trials': hpo['n_trials'],
         'training.early_stopping_rounds': training['early_stopping_rounds'], 
-        'features.rolling_std_window': features['rolling_std_window'],
+        'features.rolling_std_window': features['rolling_std_window'], 
+        'hpo.n_folds': hpo['n_folds']
     }
     for name, value in integer_values.items():
         if not isinstance(value, int) or isinstance(value, bool):

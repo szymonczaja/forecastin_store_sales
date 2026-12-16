@@ -52,7 +52,7 @@ def test_missing_nested_key(config, section, key):
 
 
 def test_validate_section_ok():
-    validate_section("hpo", {"n_trials": 1, "direction": "minimize", "metric": "mae"})
+    validate_section("hpo", {"n_trials": 1, "direction": "minimize", "metric": "mae", "n_folds":2})
 
 
 @pytest.mark.parametrize("section, key", [

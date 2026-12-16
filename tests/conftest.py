@@ -14,7 +14,7 @@ CONFIG = {
     "training": {"early_stopping_rounds": 5, "eval_metric": "rmse"},
     "tracking": {"experiment_name": "exp", "tracking_uri": "sqlite:///x.db", "log_model": True},
     "backtesting": {"initial_train_end": "2017-02-15", "validation_days": 2, "n_folds": 2},
-    "hpo": {"n_trials": 1, "direction": "minimize", "metric": "mae"},
+    "hpo": {"n_trials": 1, "direction": "minimize", "metric": "mae", "n_folds":2},
     "forecast": {"output_path": "out.csv"},
 }
 

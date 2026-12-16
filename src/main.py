@@ -14,7 +14,7 @@ from src.optimization import objective
 from src.forecast import Forecast
 from src.tracking.experiment_selector import ExperimentSelector
 from src.tracking.mlflow_tracker import log_run_metadata, log_training_results, log_model_artifact, mlflow_run, log_backtesting_results, log_hpo_trial
-from src.backtesting.backtesting import Backtester, generate_time_splits, aggregate_results
+from src.backtesting.backtesting import Backtester, split_hpo_and_backtest_folds, aggregate_results
 from src.preprocessing.external_data import load_external_data 
 
 logger = logging.getLogger(__name__)
@@ -97,7 +97,7 @@ def run_forecast(config, git_commit, git_dirty, X_train, y_train, X_val, y_val, 
     return pred_df
 
 @mlflow_run
-def run_backtest(config, git_commit, git_dirty, df):
+def run_backtest(config, git_commit, git_dirty, df, folds):
     model_config = config['model']
     features_config = config['features']
     params_config = model_config['params'].copy() 
@@ -109,18 +109,10 @@ def run_backtest(config, git_commit, git_dirty, df):
     eval_metric = training_config['eval_metric']
     early_stopping_rounds = training_config['early_stopping_rounds']
     early_stopping_days = training_config['early_stopping_days']
-    initial_train_end = backtesting_config['initial_train_end']
-    validation_days = backtesting_config['validation_days'] 
-    n_folds = backtesting_config['n_folds'] 
     tracking_uri = config['tracking']['tracking_uri']
     experiment_name = config['tracking']['experiment_name']
     model_name = model_config['name']
-    logger.info(
-        "Generating time splits | initial_train_end=%s | validation_days=%d | n_folds=%d",
-         initial_train_end, validation_days, n_folds
-        )
-    folds = generate_time_splits(df, initial_train_end, validation_days, n_folds)
-    logger.info("Generated %d folds", len(folds))
+    logger.info("Using %d backtest folds", len(folds))
     logger.info("Selecting best HPO parameters | experiment=%s", experiment_name)
     experiment_selector = ExperimentSelector(tracking_uri, experiment_name, model_name, run_type="hpo")
     best_params = experiment_selector.get_best_params()
@@ -148,7 +140,7 @@ def run_backtest(config, git_commit, git_dirty, df):
     logger.info("Backtesting results saved to MLflow")
     return results_df, summary
 
-def run_hpo(config, git_commit, git_dirty, df):
+def run_hpo(config, git_commit, git_dirty, df, hpo_folds):
     params_config = config['model']['params'].copy()
     early_stopping_rounds = config['training']['early_stopping_rounds']
     early_stopping_days = config['training']['early_stopping_days']
@@ -158,20 +150,11 @@ def run_hpo(config, git_commit, git_dirty, df):
     direction = hpo_config['direction']
     feature_config = config['features']
     external_data = load_external_data(config['data']['data_dir'])
-    initial_train_end = config['backtesting']['initial_train_end']
-    validation_days = config['backtesting']['validation_days']
-    n_folds = config['backtesting']['n_folds']
     logger.info(
         "Starting HPO | model=%s | rows=%d | n_trials=%d | direction=%s", 
         config['model']['name'], len(df), n_trials, direction
     )
-    logger.info("Generating time splits for HPO")
-    folds = generate_time_splits(df, initial_train_end, validation_days, n_folds)
-    hpo_folds = folds[-3:]
-    logger.info(
-        "Generated %d folds; using %d folds for optimization", 
-        len(folds), len(hpo_folds)
-    )
+    logger.info("Using %d folds", len(hpo_folds))
     mlflow.set_tracking_uri(config['tracking']['tracking_uri'])
     mlflow.set_experiment(config['tracking']['experiment_name'])
     with mlflow.start_run(run_name="hpo"):
@@ -259,10 +242,17 @@ def main():
         elif args.mode in ['backtest', 'hpo']: 
             logger.info("Loading training dataset")
             train_df = load_raw_data(train_path) 
+            hpo_folds, backtest_folds = split_hpo_and_backtest_folds(
+                train_df, 
+                config["backtesting"]["initial_train_end"], 
+                config["backtesting"]["validation_days"], 
+                n_backtest_folds=config["backtesting"]["n_folds"],
+                n_hpo_folds=config["hpo"]["n_folds"]  
+                )
             if args.mode == "backtest":
-                run_backtest(config, git_commit, git_dirty, train_df)
+                run_backtest(config, git_commit, git_dirty, train_df, backtest_folds)
             elif args.mode == "hpo": 
-                results = run_hpo(config, git_commit, git_dirty, train_df)
+                results = run_hpo(config, git_commit, git_dirty, train_df, hpo_folds)
                 print(results)
         logger.info("Application finished successfully | mode=%s", args.mode)
     except Exception:
