@@ -16,14 +16,19 @@ def selector(monkeypatch):
 @pytest.fixture
 def forecaster(selector, config, xy):
     X_tr, y_tr, X_val, y_val = xy
-    return fc.Forecast(config, X_tr, y_tr, X_val, y_val, X_val.head(5), pd.Series(range(100, 105)))
+    return fc.Forecast(config, config["model"]["params"], X_tr, y_tr, X_val, y_val, X_val.head(5), pd.Series(range(100, 105)))
 
 
 def test_init(forecaster, selector, xy, config):
     assert len(forecaster.X_train_full) == len(forecaster.y_train_full) == 200
     assert forecaster.X_train_full.index.equals(pd.RangeIndex(200))
     assert forecaster.trainer is None and forecaster.predictions is None
-    selector.assert_called_once_with(tracking_uri="sqlite:///x.db", experiment_name="exp", model_name="lightgbm")
+    selector.assert_called_once_with(
+        tracking_uri=config["tracking"]["tracking_uri"], 
+        experiment_name=config["tracking"]["experiment_name"], 
+        model_name=config["model"]["name"], 
+        run_type="backtest"
+    )
     assert forecaster.config is not config
 
 
