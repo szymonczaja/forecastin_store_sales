@@ -89,7 +89,7 @@ def es_mlf(monkeypatch):
 
 
 def test_selector_init(es_mlf):
-    s = es.ExperimentSelector("u", "e", "lgbm")
+    s = es.ExperimentSelector("u", "e", "lgbm", run_type="backtest")
     es_mlf.set_tracking_uri.assert_called_once_with("u")
     assert (s.experiment_name, s.model_name, s.run_type) == ("e", "lgbm", "backtest")
 
@@ -97,21 +97,21 @@ def test_selector_init(es_mlf):
 def test_selector_experiment_not_found(es_mlf):
     es_mlf.get_experiment_by_name.return_value = None
     with pytest.raises(ValueError, match="not found"):
-        es.ExperimentSelector("u", "e", "m").get_best_iteration()
+        es.ExperimentSelector("u", "e", "m", run_type="backtest").get_best_iteration()
 
 
 def test_selector_run_not_found(es_mlf):
     es_mlf.search_runs.return_value = pd.DataFrame()
     with pytest.raises(ValueError, match="Run not found"):
-        es.ExperimentSelector("u", "e", "m").get_best_iteration()
+        es.ExperimentSelector("u", "e", "m", run_type="backtest").get_best_iteration()
 
 
 def test_selector_search_args(es_mlf):
     es_mlf.get_experiment_by_name.return_value = MagicMock(experiment_id="7")
     es_mlf.search_runs.return_value = pd.DataFrame([{"metrics.fold_1_best_iteration": 5.0}])
-    es.ExperimentSelector("u", "e", "m", run_type="rt").get_best_iteration()
+    es.ExperimentSelector("u", "e", "m", run_type="backtest").get_best_iteration()
     es_mlf.search_runs.assert_called_once_with(
-        experiment_ids=["7"], filter_string="tags.run_type = 'rt' AND tags.model_name = 'm'",
+        experiment_ids=["7"], filter_string="tags.run_type = 'backtest' AND tags.model_name = 'm'",
         order_by=["attributes.start_time DESC"], max_results=1)
 
 
@@ -123,11 +123,29 @@ def test_selector_search_args(es_mlf):
       "metrics.fold_3_best_iteration": 0.0, "metrics.fold_1_mae": 999.0, "metrics.best_iteration": 999.0}, 10)])
 def test_get_best_iteration(es_mlf, row, expected):
     es_mlf.search_runs.return_value = pd.DataFrame([row])
-    result = es.ExperimentSelector("u", "e", "m").get_best_iteration()
+    result = es.ExperimentSelector("u", "e", "m", run_type="backtest").get_best_iteration()
     assert result == expected and isinstance(result, int)
 
 
 def test_get_best_iteration_no_data(es_mlf):
     es_mlf.search_runs.return_value = pd.DataFrame([{"metrics.fold_1_best_iteration": np.nan, "metrics.mae": 1.0}])
     with pytest.raises(ValueError, match="Data not found"):
-        es.ExperimentSelector("u", "e", "m").get_best_iteration()
+        es.ExperimentSelector("u", "e", "m", run_type="backtest").get_best_iteration()
+
+
+def test_hpo_run_type_get_best_iteration(es_mlf): 
+    with pytest.raises(ValueError, match="get_best_iteration only for backtest"):
+        es.ExperimentSelector("u", "e", "m", run_type="hpo").get_best_iteration()
+
+
+def test_not_valid_run_type(es_mlf): 
+    with pytest.raises(ValueError, match="not valid run_type"):
+        es.ExperimentSelector("u", "e", "m", run_type="train")
+
+
+def test_get_best_params(es_mlf):
+    es_mlf.search_runs.return_value = pd.DataFrame([{"run_id":"r1"}])
+    es_mlf.artifacts.load_dict.return_value = {"num_leaves": 40}
+    result = es.ExperimentSelector("u", "e", "m", run_type="hpo").get_best_params()
+    assert result == {"num_leaves": 40} 
+    es_mlf.artifacts.load_dict.assert_called_once_with("runs:/r1/best_params.json")
