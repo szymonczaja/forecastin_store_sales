@@ -3,19 +3,20 @@ import pytest
 from src.backtesting.backtesting import Backtester, aggregate_results, generate_time_splits
 
 PARAMS = {"n_estimators": 20, "verbose": -1, "min_child_samples": 2}
+ES_DAYS = 2
 
 
 @pytest.fixture
 def backtester(feature_config, external_data):
-    return Backtester(PARAMS, 5, "rmse", feature_config, external_data)
+    return Backtester(PARAMS, 5, ES_DAYS, "rmse", feature_config, external_data)
 
 
 def test_init_copies(feature_config, external_data):
     params = dict(PARAMS)
-    b = Backtester(params, 5, "rmse", feature_config, external_data)
+    b = Backtester(params, 5, ES_DAYS, "rmse", feature_config, external_data)
     params["x"], feature_config["horizon"] = 1, 99
     assert "x" not in b.model_params and b.feature_config["horizon"] == 2
-    assert b.early_stopping_rounds == 5 and b.eval_metric == "rmse" and b.external_data is external_data
+    assert b.early_stopping_rounds == 5 and b.eval_metric == "rmse" and b.external_data is external_data and b.early_stopping_days == ES_DAYS
 
 
 def test_run(backtester, sales):
