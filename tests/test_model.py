@@ -4,6 +4,7 @@ import pytest
 from src.evaluate import calc_mae, calc_rmsle
 from src.optimization import objective
 from src.train import ModelTrainer
+from src.backtesting.backtesting import generate_time_splits
 
 PARAMS = {"n_estimators": 200, "learning_rate": 0.1, "verbose": -1, "min_child_samples": 5}
 
@@ -66,16 +67,28 @@ def test_final_fit_invalid(xy, n):
         ModelTrainer(PARAMS, 5, "rmse").final_fit(xy[0], xy[1], n)
 
 
-def test_objective(xy):
+def test_objective(sales, external_data, feature_config):
     trial = MagicMock()
     trial.suggest_float.side_effect = lambda name, low, high, log=False: low
     trial.suggest_int.side_effect = lambda name, low, high: low
     params = dict(PARAMS)
-    mae = objective(trial, *xy, params, 5, "rmse")
-    assert isinstance(mae, float) and mae >= 0
+    folds = generate_time_splits(sales, "2017-02-15", 2, 2)
+    result = objective(
+        trial, 
+        df=sales, 
+        folds=folds, 
+        params_config=params, 
+        early_stopping_rounds=5, 
+        early_stopping_days=2, 
+        eval_metric="rmse",  #RMSE on log1p(target) = RMSLE
+        feature_config=feature_config, 
+        external_data=external_data
+    )
+    assert isinstance(result, float) and result >= 0
     assert params == PARAMS
     assert {c.args[0] for c in trial.suggest_float.call_args_list} == {
-        "learning_rate", "subsample", "colsample_bytree", "reg_alpha", "reg_lambda"}
-    assert {c.args[0] for c in trial.suggest_int.call_args_list} == {"num_leaves", "max_depth", "min_child_samples"}
+        "learning_rate", "colsample_bytree"}
+    assert {c.args[0] for c in trial.suggest_int.call_args_list} == {"num_leaves", "min_child_samples"}
     attrs = dict(c.args for c in trial.set_user_attr.call_args_list)
-    assert set(attrs) == {"rmsle", "best_iteration"} and attrs["best_iteration"] > 0
+    assert set(attrs) == {"mean_rmsle", "mean_best_iteration"} and attrs["mean_best_iteration"] > 0
+    assert attrs["mean_rmsle"] == result
