@@ -3,6 +3,7 @@ import pytest
 from src.backtesting.backtesting import generate_time_splits, prepare_fold_data, split_fold_data, split_hpo_and_backtest_folds
 
 T = pd.Timestamp
+ES_DAYS = 2 
 
 
 def test_generate_time_splits(sales):
@@ -50,20 +51,23 @@ def test_prepare_fold_data(sales, external_data, feature_config):
 
 def test_split_fold_data(sales, external_data, feature_config):
     fold = generate_time_splits(sales, "2017-02-15", 2, 1)[0]
-    X_tr, y_tr, X_val, y_val = split_fold_data(sales, fold, external_data, feature_config)
+    X_tr, y_tr, X_es, y_es, X_val, y_val = split_fold_data(sales, fold, external_data, feature_config, ES_DAYS)
     n_dates = lambda a, b: sales["date"].between(a, b).sum()
-    assert len(X_tr) == len(y_tr) == n_dates(fold["train_start"], fold["train_end"])
+    es_start = fold["val_start"] - pd.Timedelta(days=ES_DAYS)
+    one_day = pd.Timedelta(days=1) 
+    assert len(X_tr) == len(y_tr) == n_dates(fold["train_start"], es_start - one_day)
+    assert len(X_es) == len(y_es) == n_dates(es_start, fold["val_start"] - one_day)
     assert len(X_val) == len(y_val) == n_dates(fold["val_start"], fold["val_end"])
     assert not {"id", "sales", "date"} & set(X_tr.columns)
-    assert list(X_tr.columns) == list(X_val.columns)
+    assert list(X_tr.columns) == list(X_val.columns) == list(X_es.columns)
 
 
 def test_split_fold_data_no_future_leakage(sales, external_data, feature_config):
     fold = generate_time_splits(sales, "2017-02-15", 2, 2)[0]
-    base = split_fold_data(sales, fold, external_data, feature_config)
+    base = split_fold_data(sales, fold, external_data, feature_config, ES_DAYS)
     future = sales.copy()
     future.loc[future["date"] > fold["val_end"], "sales"] = 1e9
-    changed = split_fold_data(future, fold, external_data, feature_config)
+    changed = split_fold_data(future, fold, external_data, feature_config, ES_DAYS)
     for a, b in zip(base, changed):
         pd.testing.assert_frame_equal(pd.DataFrame(a), pd.DataFrame(b))
 
