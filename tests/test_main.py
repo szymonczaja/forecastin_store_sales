@@ -4,6 +4,7 @@ import pandas as pd
 import pytest
 from src import main
 from src.tracking import mlflow_tracker
+from src.backtesting.backtesting import generate_time_splits
 
 
 @pytest.fixture
@@ -63,21 +64,25 @@ def test_run_forecast(mocks, config, xy, monkeypatch, tmp_path, selector):
     mocks.log_run_metadata.assert_called_once_with("c", True, "lightgbm", run_type="forecast")
 
 
-def test_run_backtest(mocks, config, sales, data_dir):
+def test_run_backtest(mocks, config, sales, data_dir, selector):
     config["data"]["data_dir"] = data_dir
-    results_df, summary = main.run_backtest(config, "c", False, sales)
+    folds = generate_time_splits(sales, config["backtesting"]["initial_train_end"], config["backtesting"]["validation_days"], n_folds=2)
+    results_df, summary = main.run_backtest(config, "c", False, sales, folds)
+    expected_params = {**config["model"]["params"], "num_leaves" : 7}
     assert len(results_df) == 2 and list(summary.columns) == ["rmsle", "mae"]
     mocks.log_run_metadata.assert_called_once_with("c", False, "lightgbm", run_type="backtest")
     args = mocks.log_backtesting_results.call_args.args
-    assert args[:4] == (config["model"]["params"], config["features"], config["training"], config["backtesting"])
+    assert args[:4] == (expected_params, config["features"], config["training"], config["backtesting"])
     assert args[4] is results_df and args[5] is summary
 
 
-def test_run_hpo(mocks, config, xy, monkeypatch):
+def test_run_hpo(mocks, config, sales, data_dir, monkeypatch):
     log_trial = MagicMock()
     monkeypatch.setattr(main, "log_hpo_trial", log_trial)
+    config["data"]["data_dir"] = data_dir
     config["hpo"]["n_trials"] = 2
-    result = main.run_hpo(config, "c", False, *xy)
+    folds = generate_time_splits(sales, config["backtesting"]["initial_train_end"], config["backtesting"]["validation_days"], n_folds=2)
+    result = main.run_hpo(config, "c", False, sales, folds)
     assert result["n_trials"] == 2 and result["best_rmsle"] >= 0
     assert set(result["best_params"]) == {"learning_rate", "num_leaves", "min_child_samples", "colsample_bytree"}
     assert log_trial.call_count == 2

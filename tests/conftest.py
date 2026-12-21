@@ -11,7 +11,7 @@ CONFIG = {
     "data": {"train_path": "train.csv", "test_path": "test.csv", "data_dir": "data", "validation_start": "2017-03-01"},
     "features": FEATURES,
     "model": {"name": "lightgbm", "params": {"n_estimators": 20, "verbose": -1, "min_child_samples": 2}},
-    "training": {"early_stopping_rounds": 5, "eval_metric": "rmse"},
+    "training": {"early_stopping_rounds": 5, "eval_metric": "rmse", "early_stopping_days":2},
     "tracking": {"experiment_name": "exp", "tracking_uri": "sqlite:///x.db", "log_model": True},
     "backtesting": {"initial_train_end": "2017-02-15", "validation_days": 2, "n_folds": 2},
     "hpo": {"n_trials": 1, "direction": "minimize", "metric": "mae", "n_folds":2},
