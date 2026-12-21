@@ -37,15 +37,24 @@ def test_run_training(mocks, config, xy):
     mocks.tracker_mlflow.start_run.assert_called_once()
 
 
-def test_run_forecast(mocks, config, xy, monkeypatch, tmp_path):
+@pytest.fixture
+def selector(monkeypatch):
+    cls = MagicMock() 
+    cls.return_value.get_best_params.return_value = {"num_leaves": 7}
+    monkeypatch.setattr(main, "ExperimentSelector", cls)
+    return cls 
+
+
+def test_run_forecast(mocks, config, xy, monkeypatch, tmp_path, selector):
     config["forecast"]["output_path"] = str(tmp_path / "out.csv")
     forecaster = MagicMock()
     forecaster.save_predictions.return_value = "df"
     cls = MagicMock(return_value=forecaster)
     monkeypatch.setattr(main, "Forecast", cls)
     X_tr, y_tr, X_val, y_val = xy
+    expected_params = {**config["model"]["params"], "num_leaves": 7}
     assert main.run_forecast(config, "c", True, X_tr, y_tr, X_val, y_val, X_val, [1]) == "df"
-    cls.assert_called_once_with(config, X_tr, y_tr, X_val, y_val, X_val, [1])
+    cls.assert_called_once_with(config, expected_params, X_tr, y_tr, X_val, y_val, X_val, [1])
     forecaster.fit.assert_called_once()
     forecaster.predict.assert_called_once()
     forecaster.save_predictions.assert_called_once_with(config["forecast"]["output_path"])
@@ -84,18 +93,19 @@ def test_run_hpo(mocks, config, xy, monkeypatch):
 def main_mocks(monkeypatch, config):
     m = MagicMock()
     m.prepare_and_split_data.return_value = tuple(range(6))
+    m.split_hpo_and_backtest_folds.return_value = (["h"], ["b"])
     m.load_raw_data.side_effect = lambda train, test=None: ("tr", "te") if test else "tr"
     m.get_git_info.return_value = ("c", False)
     m.load_config.return_value = config
     for name in ["load_config", "validate_config", "get_git_info", "load_raw_data", "prepare_and_split_data",
-                 "run_training", "run_hpo", "run_forecast", "run_backtest"]:
+                 "run_training", "run_hpo", "run_forecast", "run_backtest", "split_hpo_and_backtest_folds"]:
         monkeypatch.setattr(main, name, getattr(m, name))
     return m
 
 
 @pytest.mark.parametrize("mode, func, args", [
-    ("train", "run_training", (0, 1, 2, 3)), ("hpo", "run_hpo", (0, 1, 2, 3)),
-    ("forecast", "run_forecast", (0, 1, 2, 3, 4, 5)), ("backtest", "run_backtest", ("tr",))])
+    ("train", "run_training", (0, 1, 2, 3)), ("hpo", "run_hpo", ("tr", ["h"])),
+    ("forecast", "run_forecast", (0, 1, 2, 3, 4, 5)), ("backtest", "run_backtest", ("tr", ["b"]))])
 def test_main_modes(main_mocks, monkeypatch, config, mode, func, args):
     monkeypatch.setattr(sys, "argv", ["main", "--config", "c.yaml", "--mode", mode])
     main.main()
@@ -104,7 +114,7 @@ def test_main_modes(main_mocks, monkeypatch, config, mode, func, args):
     others = {"run_training", "run_hpo", "run_forecast", "run_backtest"} - {func}
     assert all(not getattr(main_mocks, o).called for o in others)
     train_path = main.PROJECT_ROOT / "train.csv"
-    if mode == "backtest":
+    if mode in ["hpo", "backtest"]:
         main_mocks.load_raw_data.assert_called_once_with(train_path)
         main_mocks.prepare_and_split_data.assert_not_called()
     else:
