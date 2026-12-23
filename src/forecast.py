@@ -49,6 +49,4 @@ class Forecast:
             "predicted_sales" : self.predictions, 
         })
         predictions_df.to_csv(output_path, index=False)
-        return predictions_df 
-        
-    
+        return predictions_df
