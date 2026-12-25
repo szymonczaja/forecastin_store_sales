@@ -102,6 +102,7 @@ def main_mocks(monkeypatch, config):
     m.load_raw_data.side_effect = lambda train, test=None: ("tr", "te") if test else "tr"
     m.get_git_info.return_value = ("c", False)
     m.load_config.return_value = config
+    m.validate_config.return_value = config
     for name in ["load_config", "validate_config", "get_git_info", "load_raw_data", "prepare_and_split_data",
                  "run_training", "run_hpo", "run_forecast", "run_backtest", "split_hpo_and_backtest_folds"]:
         monkeypatch.setattr(main, name, getattr(m, name))

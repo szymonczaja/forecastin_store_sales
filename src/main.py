@@ -220,7 +220,7 @@ def main():
         logger.info("Application started | mode=%s", args.mode)
         logger.info("Loading configuration from %s", config_path)
         config = load_config(config_path) 
-        validate_config(config)
+        config = validate_config(config)
         logger.info("Configuration loaded and validated")
         git_commit, git_dirty = get_git_info()
         logger.info(
