@@ -1,65 +1,57 @@
+import os
 from contextlib import asynccontextmanager
-import mlflow 
-import numpy as np
 import pandas as pd 
 from fastapi import FastAPI, Request
-from src.config import load_config
 from pathlib import Path 
-from src.preprocessing.preprocessing import load_raw_data, prepare_and_split_data
+import datetime
+from src.serving.schemas import HealthResponse, PredictionsResponse
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-CONFIG = load_config(PROJECT_ROOT / "configs/config.yaml")
-CONFIG["data"]["train_path"] = PROJECT_ROOT / CONFIG["data"]["train_path"]
-CONFIG["data"]["test_path"] = PROJECT_ROOT / CONFIG["data"]["test_path"]
-CONFIG["data"]["data_dir"] = PROJECT_ROOT / CONFIG["data"]["data_dir"]
-  
-def get_latest_forecast_run():
-    tracking_config = CONFIG['tracking']
-    model_name = CONFIG['model']['name']
-    mlflow.set_tracking_uri(tracking_config["tracking_uri"])
-    experiment = mlflow.get_experiment_by_name(
-        tracking_config['experiment_name']
-    )
-    if experiment is None: 
-        raise RuntimeError("Mlflow experiment not found.")
-    runs = mlflow.search_runs(
-        experiment_ids=[experiment.experiment_id], 
-        filter_string=(
-            f"tags.run_type = 'forecast' AND tags.model_name = '{model_name}'"
-        ), 
-        order_by=['start_time DESC'], 
-        max_results=1
-    )
-    if runs.empty:
-        raise RuntimeError("No forecast run found in MLflow")
-    return runs.iloc[0]
+REQUIRED_PRED_COLS = ["id", "date", "store_nbr", "family", "predicted_sales"]
+DEFAULT_PREDICTIONS_URI = PROJECT_ROOT / "outputs" / "serving_predictions.csv"
 
-def load_model():
-    run = get_latest_forecast_run() 
-    model_uri = f"runs:/{run['run_id']}/lightgbm-model"
-    return mlflow.lightgbm.load_model(model_uri)
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    app.state.model = load_model() 
-    yield 
-
-app = FastAPI(lifespan=lifespan)
-
-@app.get('/health')
-def health():
-    return {"status" : "ok"}
+def load_predictions(uri): 
+    preds = pd.read_csv(uri)
+    missed_columns = [x for x in REQUIRED_PRED_COLS if x not in preds.columns]
+    if missed_columns:
+        raise ValueError(f"Missing columns: {missed_columns} in {uri}")
+    preds["date"] = pd.to_datetime(preds["date"]).dt.date
+    return preds
 
 
-@app.post('/forecast')
-def forecast(request: Request):
-    model = request.app.state.model 
-    train_df, test_df = load_raw_data(CONFIG['data']['train_path'],CONFIG['data']['test_path'])
-    _, _, _, _, X_test, test_ids = prepare_and_split_data(train_df, test_df, CONFIG)
-    predictions = np.expm1(model.predict(X_test))
-    predictions = np.clip(predictions, 0, None)
-    results = pd.DataFrame({
-        'id' : test_ids, 
-        'predicted_sales' : predictions
-    })
-    return {"predictions" : results.to_dict(orient="records")}
+def filter_predictions(df, store_nbr=None, family=None, date=None):
+    if store_nbr is not None:
+        df = df[df["store_nbr"] == store_nbr]
+    if family is not None: 
+        df = df[df["family"] == family]
+    if date is not None: 
+        df = df[df["date"] == date]
+    return df 
+
+
+def create_app(predictions_uri) -> FastAPI: 
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.predictions = load_predictions(predictions_uri)
+        yield
+
+    app = FastAPI(title="Store Sales Forecast API", lifespan=lifespan)
+
+    @app.get("/health", response_model=HealthResponse)
+    def health(request: Request): 
+        return {"status": "ok", "predictions_loaded": len(request.app.state.predictions)}
+    
+    @app.get("/predictions", response_model=PredictionsResponse)
+    def get_predictions(
+        request: Request, 
+        store_nbr: int | None = None, 
+        family: str | None = None, 
+        date: datetime.date | None = None
+    ): 
+        df = filter_predictions(request.app.state.predictions, store_nbr, family, date)
+        return {"count": len(df), "predictions": df.to_dict(orient="records")}
+        
+    return app 
+
+
+app = create_app(os.environ.get("PREDICTIONS_URI", str(DEFAULT_PREDICTIONS_URI)))

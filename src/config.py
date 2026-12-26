@@ -12,7 +12,6 @@ NonNegativeStrictInt = Annotated[StrictInt, Field(ge=0)]
 PositiveIntList = Annotated[list[PositiveStrictInt], Field(min_length=1)]
 
 
-
 class HPOConfig(BaseModel):
     n_trials: PositiveStrictInt 
     n_folds: PositiveStrictInt 
@@ -20,10 +19,10 @@ class HPOConfig(BaseModel):
     metric: NonEmptyStr
 
 
-class BacktestConfig(BaseModel): 
+class BacktestConfig(BaseModel):
     initial_train_end: datetime.date
     validation_days: PositiveStrictInt
-    n_folds: PositiveStrictInt 
+    n_folds: PositiveStrictInt
 
 
 class TrainingConfig(BaseModel): 
